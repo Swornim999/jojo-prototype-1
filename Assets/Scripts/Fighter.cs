@@ -5,8 +5,23 @@ using UnityEngine;
 // A fighter is always in exactly ONE of these states.
 public enum FighterState { Idle, Walk, Air, Attack, Block, HitStun, Dead }
 
+// Which attack button was pressed (used by the input buffer).
+public enum AttackKind { None, Light, Heavy, Ult }
+
+// The numbers that describe ONE attack. A light attack and a heavy attack
+// are just two different sets of these numbers (this is the first step toward data-driven moves).
+[Serializable]
+public class AttackStats
+{
+    public int damage = 10;
+    public float knockback = 6f;
+    public float startup = 0.10f;   // wind-up before the attack can hit (seconds)
+    public float active = 0.15f;    // how long the attack can hit
+    public float recovery = 0.25f;  // cool-down where you cannot act
+}
+
 // The fighter's body. It reads a FighterInput (human or AI), then moves, jumps,
-// punches, blocks and reacts to hits. Put this on the capsule.
+// attacks, blocks and reacts to hits. Put this on the capsule.
 [RequireComponent(typeof(Rigidbody))]
 [RequireComponent(typeof(Health))]
 public class Fighter : MonoBehaviour
@@ -15,30 +30,47 @@ public class Fighter : MonoBehaviour
     public float moveSpeed = 6f;
     public float jumpSpeed = 8f;
 
-    [Header("Attack (times in seconds)")]
+    [Header("Attacks")]
     public GameObject hitbox;          // the child object that can hurt the opponent
-    public float startup = 0.10f;      // wind-up before the punch can hit
-    public float active = 0.15f;       // how long the punch can hit
-    public float recovery = 0.25f;     // cool-down where you cannot act
+    public AttackStats light = new AttackStats();
+    public AttackStats heavy = new AttackStats
+    {
+        damage = 25, knockback = 12f, startup = 0.30f, active = 0.15f, recovery = 0.50f
+    };
+    public AttackStats ult = new AttackStats
+    {
+        damage = 50, knockback = 18f, startup = 0.45f, active = 0.20f, recovery = 0.80f
+    };
 
     [Header("Defence")]
     [Range(0f, 1f)] public float blockDamageMultiplier = 0.2f; // blocked hits only do 20% damage
     public float hitStunTime = 0.35f;                          // how long a real hit stuns you
+
+    [Header("Feel")]
+    public float bufferWindow = 0.12f; // an attack pressed this long before you can act still counts
+    public float hitStopTime = 0.06f;  // the tiny freeze when a hit lands (0 = off)
+    public float ultCooldown = 8f;     // seconds before the ult can be used again (placeholder until the Stand meter)
 
     [Header("Facing")]
     public Transform opponent;         // who to turn toward (drag the other fighter here)
 
     public FighterState State { get; private set; } = FighterState.Idle;
 
-    // Other scripts (like a chapter manager later) can listen for this.
+    // Other scripts (like MatchManager) can listen for this.
     public event Action<Fighter> Defeated;
 
     Rigidbody rb;
     Health health;
     FighterInput input;
+    Hitbox hitboxScript;
     bool grounded;
     Coroutine attackRoutine;
     Coroutine stunRoutine;
+
+    // The input buffer remembers ONE attack press for a short time.
+    AttackKind buffered = AttackKind.None;
+    float bufferedTime;
+    float nextUltTime;                 // the earliest time the ult can be used again
 
     // Unity 6 renamed rb.velocity to rb.linearVelocity.
     // This small helper works in both so you do not need to care which version you have.
@@ -64,6 +96,8 @@ public class Fighter : MonoBehaviour
 
     void Awake()
     {
+        Time.timeScale = 1f; // safety: a scene reload during a hit stop must not leave the game frozen
+
         rb = GetComponent<Rigidbody>();
         health = GetComponent<Health>();
         input = GetComponent<FighterInput>();
@@ -72,7 +106,11 @@ public class Fighter : MonoBehaviour
         // Do not tip over, and stay on the fight line (no sliding in or out of the screen)
         rb.constraints = RigidbodyConstraints.FreezeRotation | RigidbodyConstraints.FreezePositionZ;
 
-        if (hitbox != null) hitbox.SetActive(false); // the punch starts switched off
+        if (hitbox != null)
+        {
+            hitboxScript = hitbox.GetComponent<Hitbox>(); // so each attack can set its own damage
+            hitbox.SetActive(false);                      // the punch starts switched off
+        }
     }
 
     // Update runs every frame: read input and decide what state we are in.
@@ -87,13 +125,42 @@ public class Fighter : MonoBehaviour
         input.Poll();
         FaceOpponent();
 
-        // While punching or stunned we cannot choose a new action.
+        // Remember attack presses, even while we are busy. This is the input buffer.
+        if (input.AttackPressed) Buffer(AttackKind.Light);
+        if (input.HeavyPressed) Buffer(AttackKind.Heavy);
+        if (input.UltPressed) Buffer(AttackKind.Ult);
+
+        // While attacking or stunned we cannot choose a new action.
         if (State == FighterState.Attack || State == FighterState.HitStun) return;
 
-        if (input.AttackPressed && grounded)
+        // Free to act: is there a recent attack press waiting?
+        if (buffered != AttackKind.None)
         {
-            attackRoutine = StartCoroutine(Attack());
-            return;
+            bool stillFresh = Time.time - bufferedTime <= bufferWindow;
+            if (!stillFresh)
+            {
+                buffered = AttackKind.None;             // too old, forget it
+            }
+            else if (grounded)
+            {
+                AttackKind kind = buffered;
+                buffered = AttackKind.None;             // used up
+
+                // The ult can only be used when its cooldown is over; otherwise the press is ignored
+                bool ultNotReady = kind == AttackKind.Ult && Time.time < nextUltTime;
+                if (!ultNotReady)
+                {
+                    AttackStats stats = light;
+                    if (kind == AttackKind.Heavy) stats = heavy;
+                    if (kind == AttackKind.Ult)
+                    {
+                        stats = ult;
+                        nextUltTime = Time.time + ultCooldown;
+                    }
+                    attackRoutine = StartCoroutine(Attack(stats));
+                    return;
+                }
+            }
         }
 
         if (!grounded)
@@ -135,34 +202,48 @@ public class Fighter : MonoBehaviour
         }
     }
 
+    void Buffer(AttackKind kind)
+    {
+        buffered = kind;
+        bufferedTime = Time.time;
+    }
+
     // Turn to look at the opponent. Rotating the whole fighter also flips the hitbox to the right side.
     void FaceOpponent()
     {
         if (opponent == null) return;
-        if (State == FighterState.Attack || State == FighterState.HitStun) return; // no flipping mid-punch
+        if (State == FighterState.Attack || State == FighterState.HitStun) return; // no flipping mid-attack
 
         float dx = opponent.position.x - transform.position.x;
         if (Mathf.Abs(dx) < 0.05f) return; // standing exactly on top, keep facing
         transform.rotation = Quaternion.Euler(0f, dx > 0f ? 0f : 180f, 0f);
     }
 
-    // A punch has three parts: start-up, active, recovery. Fighting games are built on this idea.
-    IEnumerator Attack()
+    // An attack has three parts: start-up, active, recovery. Fighting games are built on this idea.
+    IEnumerator Attack(AttackStats stats)
     {
         State = FighterState.Attack;
-        yield return new WaitForSeconds(startup);
 
-        if (hitbox != null) hitbox.SetActive(true);   // the punch can hurt now
-        yield return new WaitForSeconds(active);
+        // Give the hitbox this attack's damage and knockback before it switches on
+        if (hitboxScript != null)
+        {
+            hitboxScript.damage = stats.damage;
+            hitboxScript.knockback = stats.knockback;
+        }
 
-        if (hitbox != null) hitbox.SetActive(false);  // the punch can no longer hurt
-        yield return new WaitForSeconds(recovery);
+        yield return new WaitForSeconds(stats.startup);
+
+        if (hitbox != null) hitbox.SetActive(true);   // the attack can hurt now
+        yield return new WaitForSeconds(stats.active);
+
+        if (hitbox != null) hitbox.SetActive(false);  // the attack can no longer hurt
+        yield return new WaitForSeconds(stats.recovery);
 
         State = FighterState.Idle;
         attackRoutine = null;
     }
 
-    // Called by the opponent's Hitbox when a punch lands on us.
+    // Called by the opponent's Hitbox when an attack lands on us.
     public void TakeHit(int damage, Vector3 attackerPosition, float knockback)
     {
         if (State == FighterState.Dead) return;
@@ -185,8 +266,12 @@ public class Fighter : MonoBehaviour
         // A real hit: cancel whatever we were doing
         if (attackRoutine != null) { StopCoroutine(attackRoutine); attackRoutine = null; }
         if (hitbox != null) hitbox.SetActive(false);
+        buffered = AttackKind.None; // a press from before the hit should not fire afterwards
 
         health.TakeDamage(damage);
+
+        // Brief freeze so the hit feels heavy
+        if (hitStopTime > 0f) StartCoroutine(HitStop());
 
         if (health.IsDead)
         {
@@ -199,6 +284,14 @@ public class Fighter : MonoBehaviour
         Velocity = new Vector3(pushDirection * knockback, Velocity.y, 0f); // knockback
         if (stunRoutine != null) StopCoroutine(stunRoutine);
         stunRoutine = StartCoroutine(HitStun());
+    }
+
+    // Freezes the whole game for a split second. WaitForSecondsRealtime keeps counting while time is frozen.
+    IEnumerator HitStop()
+    {
+        Time.timeScale = 0f;
+        yield return new WaitForSecondsRealtime(hitStopTime);
+        Time.timeScale = 1f;
     }
 
     IEnumerator HitStun()
