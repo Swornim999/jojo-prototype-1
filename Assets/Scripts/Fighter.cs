@@ -56,6 +56,9 @@ public class Fighter : MonoBehaviour
 
     public FighterState State { get; private set; } = FighterState.Idle;
 
+    // Which attack is playing right now (the animation script reads this)
+    public AttackKind CurrentAttack { get; private set; } = AttackKind.None;
+
     // Other scripts (like MatchManager) can listen for this.
     public event Action<Fighter> Defeated;
 
@@ -157,6 +160,7 @@ public class Fighter : MonoBehaviour
                         stats = ult;
                         nextUltTime = Time.time + ultCooldown;
                     }
+                    CurrentAttack = kind;
                     attackRoutine = StartCoroutine(Attack(stats));
                     return;
                 }
