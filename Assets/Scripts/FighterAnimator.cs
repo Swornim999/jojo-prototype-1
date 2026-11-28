@@ -6,108 +6,105 @@ using UnityEngine;
 //
 // The Animator Controller needs states named exactly:
 // Idle, Walk, Jump, Punch, Heavy, Ult, Block, Hit, Death
-// plus any extra states you add (StandProj, StandRush, Crouch, Dash, ...).
-//
-// Optionally assign an AnimationData asset to drive per-character clips
-// without changing code. When a clip is assigned in AnimationData it is
-// cross-faded directly; otherwise the state name is used as before.
+// Player and Enemy share one controller; each model has its own Animator, so they play separately.
+[RequireComponent(typeof(Animator))]
 public class FighterAnimator : MonoBehaviour
 {
-    public Fighter fighter;        // the fighter whose state we copy
-    public float blendTime = 0.1f; // seconds to blend from one animation to the next
-    public AnimationData animationData; // optional per-character clip config
+    public Fighter fighter;         // the fighter whose state we copy
 
     Animator animator;
-    FighterState lastState = (FighterState)(-1); // "nothing yet", so the first frame always plays something
-    AttackKind lastAttack = AttackKind.None;
+    Rigidbody body;  // the fighter's body, used to tell forward walking from backing away
+    string current;  // the state we last asked for (null, so the first frame always plays something)
+    int seenHits;    // how many hits we have already reacted to
+    StandSummon ownStand; // set only on a user's own model, which steps back when the Stand is out
+    bool isStandModel;    // set only on the Stand itself, which floats instead of walking
+
+    public string Current => current; // the state being played (FighterFlair reads this)
 
     void Awake()
     {
         animator = GetComponent<Animator>();
+        if (fighter != null) body = fighter.GetComponent<Rigidbody>();
+    }
+
+    void Start()
+    {
+        if (fighter == null) return;
+        var stand = fighter.GetComponent<StandSummon>();
+        if (stand == null) return;
+        if (stand.userModel == transform) ownStand = stand;
+        isStandModel = stand.standModel == transform;
+    }
+
+    // A model that was switched off (the Stand) must pick up the current state again
+    void OnEnable()
+    {
+        current = null;
+        if (fighter != null) seenHits = fighter.HitCount;
     }
 
     // LateUpdate runs after the Fighter has decided its state this frame.
     void LateUpdate()
     {
-        if (fighter == null || animator == null) return;
+        if (fighter == null) return; // story scenes leave this empty and call PlayState instead
 
-        // Only change the animation when the state (or the attack) changes
-        if (fighter.State == lastState && fighter.CurrentAttack == lastAttack) return;
-        lastState = fighter.State;
-        lastAttack = fighter.CurrentAttack;
+        // transform.right is the way the fighter faces, so moving against it means backing away
+        bool walkingBack = body != null && body.linearVelocity.x * fighter.transform.right.x < -0.1f;
+        string next = StateNameFor(fighter.State, fighter.CurrentAttack, walkingBack);
+        if (ownStand != null) next = ownStand.UserAnimation(fighter.State, next);
+        if (isStandModel) next = StandSummon.StandAnimationFor(next);
 
-        var clip = ClipFor(fighter.State, fighter.CurrentAttack);
-        if (clip.clip != null)
-        {
-            animator.CrossFadeInFixedTime(clip.name, blendTime);
-            if (animationData != null && animationData.globalSpeed > 0f)
-                animator.speed = animationData.globalSpeed;
-            else
-                animator.speed = 1f;
-        }
-        else
-        {
-            animator.CrossFadeInFixedTime(clip.name, blendTime);
-            animator.speed = 1f;
-        }
+        // A second hit during hit stun keeps the same state, so the hit counter restarts the flinch
+        bool newHit = fighter.HitCount != seenHits;
+        seenHits = fighter.HitCount;
+
+        if (next == current && !(newHit && next == "Hit")) return;
+
+        PlayState(next);
     }
 
-    // Returns the clip (from AnimationData if assigned) and the Animator state name to cross-fade to.
-    (AnimationClip clip, string name) ClipFor(FighterState state, AttackKind attack)
+    // The one place that turns a fighter state into an Animator state name (unit tested).
+    public static string StateNameFor(FighterState state, AttackKind attack, bool walkingBack = false)
     {
-        string name;
         switch (state)
         {
-            case FighterState.Walk:    name = "Walk";    break;
-            case FighterState.Air:     name = "Jump";    break;
-            case FighterState.Block:   name = "Block";   break;
-            case FighterState.HitStun: name = "Hit";     break;
-            case FighterState.Dead:    name = "Death";   break;
+            case FighterState.Walk:    return walkingBack ? "WalkBack" : "Walk";
+            case FighterState.Air:     return "Jump";
+            case FighterState.Block:   return "Block";
+            case FighterState.HitStun: return "Hit";
+            case FighterState.Dead:    return "Death";
+            case FighterState.Stunned: return "Stunned";
             case FighterState.Attack:
-                if (attack == AttackKind.Heavy) name = "Heavy";
-                else if (attack == AttackKind.Ult) name = "Ult";
-                else name = "Punch";
-                break;
-            default:                   name = "Idle";    break;
+                if (attack == AttackKind.Heavy) return "Heavy";
+                if (attack == AttackKind.Ult) return "Ult";
+                return "Punch";
+            default:                   return "Idle";
         }
-
-        AnimationClip clip = null;
-        if (animationData != null) clip = DataClipFor(name);
-        return (clip, name);
     }
 
-    AnimationClip DataClipFor(string name)
+    // How long to blend INTO a state. Combat must snap; movement should flow.
+    public static float BlendFor(string stateName)
     {
-        if (animationData == null) return null;
-        return name switch
+        switch (stateName)
         {
-            "Idle"    => animationData.idle,
-            "Walk"    => animationData.walk,
-            "Jump"    => animationData.jump,
-            "Punch"   => animationData.punch,
-            "Heavy"   => animationData.heavy,
-            "Ult"     => animationData.ult,
-            "Block"   => animationData.block,
-            "Hit"     => animationData.hit,
-            "Death"   => animationData.death,
-            "Crouch"  => animationData.crouch,
-            "Dash"    => animationData.dash,
-            "Knockdown" => animationData.knockdown,
-            "GetUp"   => animationData.getUp,
-            "Win"     => animationData.win,
-            "Lose"    => animationData.lose,
-            "Taunt"   => animationData.taunt,
-            "Intro"   => animationData.intro,
-            "StandProj" => animationData.standProj,
-            "StandRush" => animationData.standRush,
-            "StandDash" => animationData.standDash,
-            "StandStun" => animationData.standStun,
-            _         => null,
-        };
+            case "Hit":   return 0.03f;
+            case "Punch":
+            case "Heavy":
+            case "Ult":   return 0.06f;
+            case "PosePoint":
+            case "PoseEmbrace": return 0.1f; // snappy, so the pose reads at once
+            case "Block":
+            case "Jump":
+            case "Death": return 0.08f;
+            default:      return 0.18f; // Idle, Walk, WalkBack
+        }
     }
 
-    // Public helpers so other scripts (e.g. cutscenes, puzzle UI) can trigger
-    // named animations directly by Animator state name.
-    public void PlayState(string stateName) => animator?.CrossFadeInFixedTime(stateName, blendTime);
-    public void PlayState(string stateName, float blend) => animator?.CrossFadeInFixedTime(stateName, blend);
+    // Other scripts (cutscenes, puzzle screen) can play any state by name.
+    public void PlayState(string stateName)
+    {
+        current = stateName;
+        // The last 0 restarts the clip from its first frame, even if it is still fading out
+        animator.CrossFadeInFixedTime(stateName, BlendFor(stateName), 0, 0f);
+    }
 }

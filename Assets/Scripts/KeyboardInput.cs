@@ -2,7 +2,7 @@ using UnityEngine;
 using UnityEngine.InputSystem; // Unity's Input System package (reads keyboard and mouse)
 
 // Human control: A/D = move, Space = jump, R = block,
-// Left click = attack, C = heavy attack, F = ultimate attack.
+// Left click = attack, C = heavy attack, X = ultimate attack, Q = call or dismiss the Stand.
 public class KeyboardInput : FighterInput
 {
     public override void Poll()
@@ -19,7 +19,8 @@ public class KeyboardInput : FighterInput
             // "wasPressedThisFrame" is true only on the single frame the key goes down
             JumpPressed = kb.spaceKey.wasPressedThisFrame;
             HeavyPressed = kb.cKey.wasPressedThisFrame;
-            UltPressed = kb.fKey.wasPressedThisFrame;
+            UltPressed = kb.xKey.wasPressedThisFrame;
+            StandPressed = kb.qKey.wasPressedThisFrame;
         }
 
         if (mouse != null)

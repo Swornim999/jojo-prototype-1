@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UnityEditor.AssetImporter>
+  <serializedVersion>2</serializedVersion>
+  <guid>00000000000000000000000000000000</guid>
+  <class>Assets.Scripts.AnimationData, Assembly-CSharp, Version=0.0.0, Culture=neutral, PublicKeyToken=null</class>
+  <size>0</size>
+  <name>KakyoinAnimationData</name>
+</UnityEditor.AssetImporter>

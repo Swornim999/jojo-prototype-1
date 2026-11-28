@@ -9,7 +9,17 @@ public class DummyAIInput : FighterInput
     public float attackRange = 1.8f;    // how close before it punches
     public float attackCooldown = 1.5f; // seconds between punches
 
+    public float standDelay = 3f;       // seconds into the fight before it calls its Stand (below 0 = never)
+
     float nextAttackTime;               // the earliest time it may punch again
+    StandSummon stand;
+    Fighter self;
+
+    void Awake()
+    {
+        stand = GetComponent<StandSummon>();
+        self = GetComponent<Fighter>();
+    }
 
     public override void Poll()
     {
@@ -17,7 +27,11 @@ public class DummyAIInput : FighterInput
         Move = 0f;
         JumpPressed = false;
         AttackPressed = false;
+        HeavyPressed = false;
+        UltPressed = false;
         BlockHeld = false;
+        // Keeps asking until the Stand is out (the request is ignored while it is attacking or stunned)
+        StandPressed = stand != null && !stand.IsOut && standDelay >= 0f && Time.timeSinceLevelLoad >= standDelay;
 
         if (target == null) return;
 
@@ -30,8 +44,12 @@ public class DummyAIInput : FighterInput
         }
         else if (Time.time >= nextAttackTime)
         {
-            AttackPressed = true;                          // close enough: punch
-            nextAttackTime = Time.time + attackCooldown;   // and wait before the next one
+            // close enough: the ultimate when it is ready, then the heavy blow once earned, otherwise punch
+            if (self != null && self.UltReady) UltPressed = true;
+            else if (self != null && self.HeavyReady) HeavyPressed = true;
+            else AttackPressed = true;
+            // and wait before the next one (a shorter wait while its Stand is fighting)
+            nextAttackTime = Time.time + attackCooldown * (stand != null ? stand.AttackTimeScale : 1f);
         }
     }
 }

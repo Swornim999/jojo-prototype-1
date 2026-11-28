@@ -1,0 +1,240 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AnimatorController guid="00000000000000000000000000000000" version="2">
+  <state machine="Game">
+    <state id="0" name="Idle">
+      <motion>
+      </motion>
+      <loop>
+        True
+      </loop>
+    </state>
+    <state id="1" name="Walk">
+      <motion>
+      </motion>
+      <loop>
+        True
+      </loop>
+    </state>
+    <state id="2" name="Jump">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="3" name="Punch">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="4" name="Heavy">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="5" name="Ult">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="6" name="Block">
+      <motion>
+      </motion>
+      <loop>
+        True
+      </loop>
+    </state>
+    <state id="7" name="Hit">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="8" name="Death">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <!-- Stand moves -->
+    <state id="9" name="StandProj">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="10" name="StandRush">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="11" name="StandDash">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="12" name="StandStun">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <!-- Extra combat -->
+    <state id="13" name="Crouch">
+      <motion>
+      </motion>
+      <loop>
+        True
+      </loop>
+    </state>
+    <state id="14" name="Dash">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="15" name="Knockdown">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="16" name="GetUp">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <!-- Story -->
+    <state id="17" name="TalkIdle">
+      <motion>
+      </motion>
+      <loop>
+        True
+      </loop>
+    </state>
+    <state id="18" name="TalkPoint">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="19" name="TalkPalm">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="20" name="Shock">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="21" name="Angry">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="22" name="Sad">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="23" name="WalkScene">
+      <motion>
+      </motion>
+      <loop>
+        True
+      </loop>
+    </state>
+    <state id="24" name="Photo">
+      <motion>
+      </motion>
+      <loop>
+        True
+      </loop>
+    </state>
+    <state id="25" name="DeathKneel">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="26" name="PointForward">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <!-- Puzzle -->
+    <state id="27" name="RoundWin">
+      <motion>
+      </motion>
+      <loop>
+        True
+      </loop>
+    </state>
+    <state id="28" name="RoundLose">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="29" name="PuzzleIdle">
+      <motion>
+      </motion>
+      <loop>
+        True
+      </loop>
+    </state>
+    <state id="30" name="CardPick">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="31" name="MatchOk">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+    <state id="32" name="MatchBad">
+      <motion>
+      </motion>
+      <loop>
+        False
+      </loop>
+    </state>
+  </state machine>
+</AnimatorController>

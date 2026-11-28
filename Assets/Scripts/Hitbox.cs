@@ -7,6 +7,8 @@ public class Hitbox : MonoBehaviour
 {
     public int damage = 10;
     public float knockback = 6f;
+    public bool heavyBlow;       // only a heavy blow can stun
+    public bool freeze = true;   // the tiny freeze on impact (off for the quick punches of a combo)
 
     Fighter owner;                                   // the fighter this hitbox belongs to
     readonly HashSet<Fighter> alreadyHit = new HashSet<Fighter>(); // who we already hit this punch
@@ -32,6 +34,6 @@ public class Hitbox : MonoBehaviour
         if (alreadyHit.Contains(target)) return; // one hit per punch only
 
         alreadyHit.Add(target);
-        target.TakeHit(damage, owner.transform.position, knockback);
+        target.TakeHit(damage, owner.transform.position, knockback, heavyBlow, freeze);
     }
 }
