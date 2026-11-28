@@ -16,6 +16,10 @@ public static class FighterAnimationSetup
     const string ControllerPath = Folder + "FighterAnimation.controller";
     const string ScenePath = "Assets/Scenes/SampleScene.unity";
     const string MaterialFolder = "Assets/Materials";
+    const string SkinFolder = "Assets/Jojo/Prefabs/";
+    const string PlayerSkin = SkinFolder + "JotaroPart3.prefab", EnemySkin = SkinFolder + "DIO.prefab";
+    const string EnemyStandSkin = SkinFolder + "ZaWarudo.prefab"; // the player's Stand is built by StarPlatinumRigBuilder
+    const float PlayerHeight = 1.5f, EnemyHeight = 1.53f, StandHeight = 1.55f; // ankle to head bone
 
     // Walking at 3.4 units a second lets the walk clip (1.68) play at about 2x without sliding feet
     const float MoveSpeed = 3.4f;
@@ -320,30 +324,73 @@ public static class FighterAnimationSetup
         return material;
     }
 
-    // The Stand: a see-through copy of the blank model, hidden until it is summoned
+    // The child called "name" as an instance of this skin. A different model there is replaced.
+    static GameObject SkinChild(Transform parent, string name, GameObject skin)
+    {
+        var found = parent.Find(name);
+        if (found != null && PrefabUtility.GetCorrespondingObjectFromSource(found.gameObject) == skin)
+            return found.gameObject;
+        if (found != null) Object.DestroyImmediate(found.gameObject);
+
+        var child = (GameObject)PrefabUtility.InstantiatePrefab(skin, parent);
+        child.name = name;
+        return child;
+    }
+
+    // The Animator on a skin, with the Humanoid avatar that lets the Mixamo clips drive it
+    static Animator HumanAnimator(GameObject model)
+    {
+        var animator = model.GetComponent<Animator>();
+        if (animator == null) animator = model.AddComponent<Animator>();
+        if (animator.avatar != null && animator.avatar.isHuman) return animator;
+
+        var mesh = model.GetComponentInChildren<SkinnedMeshRenderer>(true).sharedMesh;
+        animator.avatar = AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GetAssetPath(mesh)).OfType<Avatar>().First();
+        return animator;
+    }
+
+    // Skins come in different sizes, so scale each one to the same ankle-to-head-bone height.
+    // Bones are used because some skins report renderer bounds much bigger than what you see.
+    static float ScaleFor(GameObject skin, float headHeight)
+    {
+        var copy = Object.Instantiate(skin);
+        var animator = HumanAnimator(copy);
+        float height = animator.GetBoneTransform(HumanBodyBones.Head).position.y
+                       - animator.GetBoneTransform(HumanBodyBones.LeftFoot).position.y;
+        Object.DestroyImmediate(copy);
+        return headHeight / height;
+    }
+
+    // A see-through version of one of the skin's materials, keeping its texture
+    static Material StandMaterial(Material source, Color aura, string owner)
+    {
+        if (!AssetDatabase.IsValidFolder(MaterialFolder + "/Stands")) AssetDatabase.CreateFolder(MaterialFolder, "Stands");
+        var material = GetMaterial("Stands/" + owner + "_" + source.name, "Jojolion/StandAura", null);
+        material.SetTexture("_BaseMap", source.mainTexture);
+        material.SetColor("_BaseColor", aura);
+        material.SetFloat("_Skin", 1f);
+        material.SetFloat("_ZWrite", 1f);
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
+    // The Stand: a see-through model, hidden until it is summoned
     static void SetupStand(Fighter fighter, GameObject model, AnimatorController controller,
                            Material trail, Color aura, bool isEnemy)
     {
-        var found = fighter.transform.Find("Stand");
-        GameObject ghost = found != null ? found.gameObject : null;
-        if (ghost == null)
-        {
-            ghost = (GameObject)PrefabUtility.InstantiatePrefab(model, fighter.transform);
-            ghost.name = "Stand";
-        }
-
-        var material = GetMaterial(isEnemy ? "StandEnemy" : "StandPlayer", "Jojolion/StandAura", null);
-        material.SetColor("_BaseColor", aura);
-        EditorUtility.SetDirty(material);
+        GameObject ghost = SkinChild(fighter.transform, "Stand", model);
+        ghost.transform.localScale = model.transform.localScale;
 
         foreach (var skin in ghost.GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
-            skin.sharedMaterials = Enumerable.Repeat(material, skin.sharedMaterials.Length).ToArray();
+            var originals = PrefabUtility.GetCorrespondingObjectFromSource(skin).sharedMaterials;
+            skin.sharedMaterials = originals
+                .Select(m => StandMaterial(m, aura, isEnemy ? "Enemy" : "Player")).ToArray();
             skin.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             PrefabUtility.RecordPrefabInstancePropertyModifications(skin);
         }
 
-        var animator = ghost.GetComponent<Animator>();
+        var animator = HumanAnimator(ghost);
         animator.runtimeAnimatorController = controller;
         animator.applyRootMotion = false;
 
@@ -361,11 +408,12 @@ public static class FighterAnimationSetup
         summon.standModel = ghost.transform;
         summon.summonPose = isEnemy ? "PoseEmbrace" : "PosePoint";
         summon.poseTime = 2f;
-        summon.userModel = fighter.transform.Find("X Bot");
+        summon.userModel = fighter.transform.Find("Model");
         summon.floatOffset = new Vector3(0f, -1f, 0f);
         summon.hoverHeight = 0.4f;
         summon.bobHeight = 0.15f;
-        summon.size = 1.1f;
+        // StandSummon replaces the model's scale with this, so it includes the skin's own scale
+        summon.size = 1.1f * model.transform.localScale.x * ScaleFor(model, StandHeight);
         summon.retreatDistance = 1.7f;
         summon.stepTime = StepTime;
 
@@ -377,11 +425,24 @@ public static class FighterAnimationSetup
         }
     }
 
+    // Puts the character skins on both fighters without rebuilding the clips
+    [MenuItem("Jojolion/Apply Character Skins")]
+    public static void ApplySkins()
+    {
+        if (EditorApplication.isPlaying || EditorSceneManager.GetActiveScene().path != ScenePath)
+        {
+            Debug.LogError("Stop Play mode and open " + ScenePath + " first.");
+            return;
+        }
+        SetupScene(AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerPath));
+        Debug.Log("Character skins applied.");
+    }
+
     static void SetupScene(AnimatorController controller)
     {
-        var model = AssetDatabase.LoadAssetAtPath<GameObject>(ModelPath);
+        var playerStand = AssetDatabase.LoadAssetAtPath<GameObject>(StarPlatinumRigBuilder.PrefabPath);
+        if (playerStand == null) playerStand = StarPlatinumRigBuilder.Build();
         var trail = GetMaterial("AttackTrail", "Sprites/Default", null);
-        var enemyTint = GetMaterial("EnemyTint", "Universal Render Pipeline/Lit", new Color(0.62f, 0.36f, 0.16f));
 
         // Include switched-off fighters, so a disabled Enemy is not silently skipped
         foreach (var fighter in Object.FindObjectsByType<Fighter>(FindObjectsInactive.Include, FindObjectsSortMode.None))
@@ -395,22 +456,21 @@ public static class FighterAnimationSetup
 
             bool isEnemy = fighter.GetComponent<DummyAIInput>() != null;
 
+            // The old blank placeholder
+            var blank = fighter.transform.Find("X Bot");
+            if (blank != null) Object.DestroyImmediate(blank.gameObject);
+
             // By name, because the Stand is also an animated child
-            var existing = fighter.transform.Find("X Bot");
-            GameObject child = existing != null ? existing.gameObject : null;
-            if (child == null)
-            {
-                child = (GameObject)PrefabUtility.InstantiatePrefab(model, fighter.transform);
-                child.name = "X Bot";
-            }
+            var skinAsset = AssetDatabase.LoadAssetAtPath<GameObject>(isEnemy ? EnemySkin : PlayerSkin);
+            GameObject child = SkinChild(fighter.transform, "Model", skinAsset);
             child.transform.localPosition = new Vector3(0f, -1f, 0f);       // feet on the floor
             child.transform.localRotation = Quaternion.Euler(0f, 90f, 0f); // face the fighter's +X
-            child.transform.localScale = Vector3.one;
+            child.transform.localScale = skinAsset.transform.localScale * ScaleFor(skinAsset, isEnemy ? EnemyHeight : PlayerHeight);
 
             // A collider on the model confuses the ground check and the hit detection
             foreach (var box in child.GetComponents<BoxCollider>()) Object.DestroyImmediate(box);
 
-            var animator = child.GetComponent<Animator>();
+            var animator = HumanAnimator(child);
             animator.runtimeAnimatorController = controller;
             animator.applyRootMotion = false;
             animator.updateMode = AnimatorUpdateMode.Normal; // so hit stop also freezes the pose
@@ -424,11 +484,8 @@ public static class FighterAnimationSetup
             flair.trailMaterial = trail;
             flair.aura = isEnemy ? new Color(1f, 0.65f, 0.15f) : new Color(0.55f, 0.3f, 1f);
 
-            if (isEnemy)
-                foreach (var skin in child.GetComponentsInChildren<SkinnedMeshRenderer>())
-                    skin.sharedMaterials = Enumerable.Repeat(enemyTint, skin.sharedMaterials.Length).ToArray();
-
-            SetupStand(fighter, model, controller, trail, flair.aura, isEnemy);
+            var standSkin = isEnemy ? AssetDatabase.LoadAssetAtPath<GameObject>(EnemyStandSkin) : playerStand;
+            SetupStand(fighter, standSkin, controller, trail, flair.aura, isEnemy);
 
             var menace = fighter.GetComponent<MenaceEffect>();
             if (menace == null) menace = fighter.gameObject.AddComponent<MenaceEffect>();
